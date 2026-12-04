@@ -1,15 +1,39 @@
 import pytest 
 from fastapi.testclient import TestClient
-
+from app.database import get_db
 from app.main import app
-from app.database import SessionLocal
-from app.models import UserDB
+from app.models import Base
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+TEST_DATABASE_URL = "sqlite+pysqlite://"
+
+test_engine = create_engine(
+ TEST_DATABASE_URL,
+ connect_args={"check_same_thread": False}, poolclass=StaticPool
+)
+
+TestingSessionLocal = sessionmaker(
+ bind=test_engine,
+ autoflush=False,
+ expire_on_commit=False,
+)
+
+def override_get_db():
+ db = TestingSessionLocal()
+ try:
+    yield db
+ finally:
+    db.close()
+
+app.dependency_overrides[get_db] = override_get_db
 
 @pytest.fixture(autouse=True)
-def clear_users():
-    with SessionLocal() as db:
-        db.query(UserDB).delete()
-        db.commit()
+def reset_database():
+    Base.metadata.create_all(bind=test_engine)
+    yield
+    Base.metadata.drop_all(bind=test_engine)
 
 @pytest.fixture
 def client():
